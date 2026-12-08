@@ -11,7 +11,7 @@ Apple platforms only: macOS, iOS, tvOS. Real sources compile when `os` is `darwi
 ## The simple case
 
 ```bash
-epm add echolang/libmetal --git https://github.com/echolang/libmetal --range ^0.1
+epm add echolang/libmetal
 ```
 
 List devices:
