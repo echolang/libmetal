@@ -1,0 +1,95 @@
+/**
+ * `id<MTLResidencySet>` (macOS 15, iOS 18). Allocations added and committed stay resident for
+ * every command buffer of a queue the set is attached to, so kernels may reach them through an
+ * argument buffer or an instance acceleration structure without `useResources` per encoder.
+ * Adding and removing is bookkeeping; nothing changes on the GPU until `commit`.
+ */
+
+namespace mtl;
+
+#[atomic]
+public class ResidencySet
+{
+    private ptr<mtl_residency_set> $id;
+
+    private constructor(ptr<mtl_residency_set> $id)
+    {
+        $this->id = $id;
+    }
+
+    destructor()
+    {
+        if ($this->id != null) {
+            cRelease(asObj($this->id));
+            $this->id:$ = null;
+        }
+    }
+
+    internal const function raw() : ptr<mtl_residency_set>
+    {
+        return live($this->id, 'ResidencySet handle is null');
+    }
+
+    internal static function adopt(ptr<mtl_residency_set> $id) : ResidencySet?
+    {
+        if ($id == null) {
+            return null;
+        }
+
+        return ResidencySet($id);
+    }
+
+    public function add(Buffer $buffer) : void
+    {
+        cResidencyAdd($this->raw(), asObj($buffer->raw()));
+    }
+
+    public function add(Texture $texture) : void
+    {
+        cResidencyAdd($this->raw(), asObj($texture->raw()));
+    }
+
+    public function add(AccelerationStructure $structure) : void
+    {
+        cResidencyAdd($this->raw(), asObj($structure->raw()));
+    }
+
+    public function remove(Buffer $buffer) : void
+    {
+        cResidencyRemove($this->raw(), asObj($buffer->raw()));
+    }
+
+    public function remove(Texture $texture) : void
+    {
+        cResidencyRemove($this->raw(), asObj($texture->raw()));
+    }
+
+    public function remove(AccelerationStructure $structure) : void
+    {
+        cResidencyRemove($this->raw(), asObj($structure->raw()));
+    }
+
+    /**
+     * Apply every add and remove since the last commit.
+     */
+    public function commit() : void
+    {
+        cResidencyCommit($this->raw());
+    }
+
+    /**
+     * Ask Metal to make the committed allocations resident now rather than on first use.
+     */
+    public function requestResidency() : void
+    {
+        cResidencyRequest($this->raw());
+    }
+
+    /**
+     * Bytes of the committed allocations.
+     */
+    public const function allocatedSize() : usize
+    {
+        return cResidencyAllocatedSize($this->raw()) as usize;
+    }
+}

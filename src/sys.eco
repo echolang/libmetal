@@ -26,6 +26,9 @@ internal extern {
     struct mtl_drawable;
     struct mtl_shared_event;
     struct mtl_counter_sample_buffer;
+    struct mtl_accel;
+    struct mtl_accel_encoder;
+    struct mtl_residency_set;
 
     function mtl_retain as cRetain(ptr<uint8> $obj) : void;
     function mtl_release as cRelease(ptr<uint8> $obj) : void;
@@ -450,4 +453,93 @@ internal extern {
     ) : void;
     function mtl_layer_next_drawable as cLayerNextDrawable(ptr<mtl_layer> $layer) : ptr<mtl_drawable>;
     function mtl_drawable_texture as cDrawableTexture(ptr<mtl_drawable> $drawable) : ptr<mtl_texture>;
+
+    function mtl_device_supports_raytracing as cDeviceSupportsRaytracing(ptr<mtl_device> $device) : int32;
+    function mtl_device_supports_raytracing_from_render as cDeviceSupportsRaytracingFromRender(ptr<mtl_device> $device) : int32;
+    function mtl_device_supports_family as cDeviceSupportsFamily(ptr<mtl_device> $device, uint32 $family) : int32;
+    function mtl_device_accel_sizes_primitive as cDeviceAccelSizesPrimitive(
+        ptr<mtl_device> $device,
+        ptr<const AbiAccelPrimitive> $desc,
+        ptr<AbiAccelSizes> $out
+    ) : void;
+    function mtl_device_accel_sizes_instances as cDeviceAccelSizesInstances(
+        ptr<mtl_device> $device,
+        ptr<const AbiAccelInstances> $desc,
+        ptr<AbiAccelSizes> $out
+    ) : void;
+    function mtl_device_new_accel as cDeviceNewAccel(ptr<mtl_device> $device, uint64 $size, ptr<const uint8> $label) : ptr<mtl_accel>;
+    function mtl_accel_size as cAccelSize(ptr<mtl_accel> $accel) : uint64;
+    function mtl_accel_resource_id as cAccelResourceId(ptr<mtl_accel> $accel) : uint64;
+    function mtl_buffer_gpu_address as cBufferGpuAddress(ptr<mtl_buffer> $buffer) : uint64;
+    function mtl_command_accel_pass as cCommandAccelPass(
+        ptr<mtl_command_buffer> $cmd,
+        ptr<const AbiComputePass> $pass
+    ) : ptr<mtl_accel_encoder>;
+    function mtl_accel_end as cAccelEnd(ptr<mtl_accel_encoder> $enc) : void;
+    function mtl_accel_set_label as cAccelSetLabel(ptr<mtl_accel_encoder> $enc, ptr<const uint8> $label) : void;
+    function mtl_accel_push_debug_group as cAccelPushDebugGroup(ptr<mtl_accel_encoder> $enc, ptr<const uint8> $label) : void;
+    function mtl_accel_pop_debug_group as cAccelPopDebugGroup(ptr<mtl_accel_encoder> $enc) : void;
+    function mtl_accel_sample_counters as cAccelSampleCounters(
+        ptr<mtl_accel_encoder> $enc,
+        ptr<mtl_counter_sample_buffer> $buf,
+        uint64 $index,
+        int32 $barrier
+    ) : void;
+    function mtl_accel_build_primitive as cAccelBuildPrimitive(
+        ptr<mtl_accel_encoder> $enc,
+        ptr<mtl_accel> $accel,
+        ptr<const AbiAccelPrimitive> $desc,
+        ptr<mtl_buffer> $scratch,
+        uint64 $scratchOffset
+    ) : void;
+    function mtl_accel_build_instances as cAccelBuildInstances(
+        ptr<mtl_accel_encoder> $enc,
+        ptr<mtl_accel> $accel,
+        ptr<const AbiAccelInstances> $desc,
+        ptr<mtl_buffer> $scratch,
+        uint64 $scratchOffset
+    ) : void;
+    function mtl_accel_refit_primitive as cAccelRefitPrimitive(
+        ptr<mtl_accel_encoder> $enc,
+        ptr<mtl_accel> $source,
+        ptr<const AbiAccelPrimitive> $desc,
+        ptr<mtl_accel> $destination,
+        ptr<mtl_buffer> $scratch,
+        uint64 $scratchOffset
+    ) : void;
+    function mtl_accel_write_compacted_size as cAccelWriteCompactedSize(
+        ptr<mtl_accel_encoder> $enc,
+        ptr<mtl_accel> $accel,
+        ptr<mtl_buffer> $buffer,
+        uint64 $offset
+    ) : void;
+    function mtl_accel_copy_compact as cAccelCopyCompact(
+        ptr<mtl_accel_encoder> $enc,
+        ptr<mtl_accel> $source,
+        ptr<mtl_accel> $destination
+    ) : void;
+    function mtl_compute_set_accel as cComputeSetAccel(ptr<mtl_compute_encoder> $enc, ptr<mtl_accel> $accel, uint32 $index) : void;
+    function mtl_render_set_fragment_accel as cRenderSetFragmentAccel(
+        ptr<mtl_render_encoder> $enc,
+        ptr<mtl_accel> $accel,
+        uint32 $index
+    ) : void;
+    function mtl_device_new_residency_set as cDeviceNewResidencySet(
+        ptr<mtl_device> $device,
+        uint64 $capacity,
+        ptr<const uint8> $label,
+        ptr<uint8> $err,
+        usize $errCap
+    ) : ptr<mtl_residency_set>;
+    function mtl_residency_add as cResidencyAdd(ptr<mtl_residency_set> $set, ptr<uint8> $allocation) : void;
+    function mtl_residency_remove as cResidencyRemove(ptr<mtl_residency_set> $set, ptr<uint8> $allocation) : void;
+    function mtl_residency_commit as cResidencyCommit(ptr<mtl_residency_set> $set) : void;
+    function mtl_residency_request as cResidencyRequest(ptr<mtl_residency_set> $set) : void;
+    function mtl_residency_allocated_size as cResidencyAllocatedSize(ptr<mtl_residency_set> $set) : uint64;
+    function mtl_queue_add_residency_set as cQueueAddResidencySet(ptr<mtl_queue> $queue, ptr<mtl_residency_set> $set) : void;
+    function mtl_queue_remove_residency_set as cQueueRemoveResidencySet(ptr<mtl_queue> $queue, ptr<mtl_residency_set> $set) : void;
+    function mtl_command_use_residency_set as cCommandUseResidencySet(
+        ptr<mtl_command_buffer> $cmd,
+        ptr<mtl_residency_set> $set
+    ) : void;
 }

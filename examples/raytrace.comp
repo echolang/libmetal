@@ -1,0 +1,28 @@
+#version 460
+#extension GL_EXT_ray_query : require
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(set = 2, binding = 15) uniform accelerationStructureEXT scene;
+layout(std430, set = 2, binding = 0) buffer Out { float hits[]; };
+layout(std140, set = 0, binding = 1) uniform P { vec4 dir; };
+void main()
+{
+    uvec2 p = gl_GlobalInvocationID.xy;
+    vec3 o = vec3(float(p.x) / 8.0 - 0.5, float(p.y) / 8.0 - 0.5, -1.0);
+    rayQueryEXT q;
+    rayQueryInitializeEXT(q, scene, gl_RayFlagsTerminateOnFirstHitEXT, 0xFF, o, 0.0, dir.xyz, 100.0);
+    while (rayQueryProceedEXT(q)) {
+        if (rayQueryGetIntersectionTypeEXT(q, false) == gl_RayQueryCandidateIntersectionTriangleEXT) {
+            vec2 b = rayQueryGetIntersectionBarycentricsEXT(q, false);
+            uint inst = rayQueryGetIntersectionInstanceCustomIndexEXT(q, false);
+            int prim = rayQueryGetIntersectionPrimitiveIndexEXT(q, false);
+            if (b.x + float(inst) + float(prim) >= 0.0) {
+                rayQueryConfirmIntersectionEXT(q);
+            }
+        }
+    }
+    float t = -1.0;
+    if (rayQueryGetIntersectionTypeEXT(q, true) == gl_RayQueryCommittedIntersectionTriangleEXT) {
+        t = rayQueryGetIntersectionTEXT(q, true);
+    }
+    hits[p.y * 8u + p.x] = t;
+}

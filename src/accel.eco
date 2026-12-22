@@ -1,0 +1,425 @@
+/**
+ * Ray tracing: `id<MTLAccelerationStructure>`, the descriptors a build reads, and
+ * `id<MTLAccelerationStructureCommandEncoder>`. Kernels reach a structure through
+ * `intersection_query`; an instance structure names its bottom levels by resource id, so those
+ * must be resident (a `ResidencySet` on the queue) for any query that walks into them.
+ */
+
+namespace mtl;
+
+/**
+ * `MTLAccelerationStructureUsage` bits.
+ */
+public const uint32 ACCEL_USAGE_NONE = 0;
+public const uint32 ACCEL_USAGE_REFIT = 1;
+public const uint32 ACCEL_USAGE_PREFER_FAST_BUILD = 2;
+public const uint32 ACCEL_USAGE_EXTENDED_LIMITS = 4;
+
+/**
+ * `MTLAccelerationStructureInstanceOptions` bits, written into an instance descriptor by the
+ * kernel or the CPU that fills the instance buffer.
+ */
+public const uint32 ACCEL_INSTANCE_DISABLE_CULLING = 1;
+public const uint32 ACCEL_INSTANCE_FLIP_WINDING = 2;
+public const uint32 ACCEL_INSTANCE_OPAQUE = 4;
+public const uint32 ACCEL_INSTANCE_NON_OPAQUE = 8;
+
+/**
+ * Bytes of one `MTLIndirectAccelerationStructureInstanceDescriptor`: a column-major packed 4x3
+ * transform (48), options, mask, intersection function table offset, user id (4 each), then the
+ * bottom level's resource id (8).
+ */
+public const usize ACCEL_INDIRECT_INSTANCE_BYTES = 72;
+
+/**
+ * `MTLGPUFamily` values the ray tracing paths ask about. Apple9 (M3, A17) is the first with
+ * hardware ray tracing.
+ */
+public const uint32 GPU_FAMILY_APPLE7 = 1007;
+public const uint32 GPU_FAMILY_APPLE8 = 1008;
+public const uint32 GPU_FAMILY_APPLE9 = 1009;
+public const uint32 GPU_FAMILY_APPLE10 = 1010;
+public const uint32 GPU_FAMILY_METAL3 = 5001;
+
+/**
+ * One triangle geometry: `$triangles` triangles of uint32 indices into float3 positions read
+ * every `$vertexStride` bytes from `$vertexOffset`. `$opaque` false sends each candidate hit
+ * through the query loop, where a kernel may alpha test it.
+ */
+public struct AccelerationStructureTriangles
+{
+    public Buffer $vertexBuffer;
+    public usize $vertexOffset = 0;
+    public usize $vertexStride = 12;
+    public VertexFormat $vertexFormat = .float3;
+    public Buffer $indexBuffer;
+    public usize $indexOffset = 0;
+    public usize $triangles = 0;
+    public bool $opaque = true;
+
+    public constructor(
+        Buffer $vertexBuffer,
+        Buffer $indexBuffer,
+        usize $triangles,
+        usize $vertexOffset = 0,
+        usize $vertexStride = 12,
+        usize $indexOffset = 0,
+        bool $opaque = true
+    )
+    {
+        $this->vertexBuffer = $vertexBuffer;
+        $this->vertexOffset = $vertexOffset;
+        $this->vertexStride = $vertexStride;
+        $this->vertexFormat = .float3;
+        $this->indexBuffer = $indexBuffer;
+        $this->indexOffset = $indexOffset;
+        $this->triangles = $triangles;
+        $this->opaque = $opaque;
+    }
+
+    internal const function abi() : AbiAccelTriangles
+    {
+        uint32 $opaque = 0;
+        if ($this->opaque) {
+            $opaque = 1;
+        }
+
+        return AbiAccelTriangles(
+            $this->vertexBuffer->raw(),
+            $this->vertexOffset as uint64,
+            $this->vertexStride as uint64,
+            $this->vertexFormat->value(),
+            1,
+            $this->indexBuffer->raw(),
+            $this->indexOffset as uint64,
+            $this->triangles as uint64,
+            $opaque,
+            0
+        );
+    }
+}
+
+/**
+ * A bottom level: one or more triangle geometries. Their order is the geometry index a query
+ * reports.
+ */
+public class PrimitiveAccelerationStructureDescriptor
+{
+    public uint32 $usage = ACCEL_USAGE_NONE;
+    private array<AccelerationStructureTriangles> $geometries;
+    private array<AbiAccelTriangles> $packed;
+
+    public constructor()
+    {
+        $this->geometries = array<AccelerationStructureTriangles>();
+        $this->packed = array<AbiAccelTriangles>();
+    }
+
+    public function add(const AccelerationStructureTriangles& $geometry) : void
+    {
+        $this->geometries->push($geometry);
+        $this->packed->push($geometry->abi());
+    }
+
+    public const function count() : usize
+    {
+        return $this->geometries->count();
+    }
+
+    public function clear() : void
+    {
+        $this->geometries->clear();
+        $this->packed->clear();
+    }
+
+    internal const function abi() : AbiAccelPrimitive
+    {
+        return AbiAccelPrimitive($this->packed->data(), $this->packed->count() as uint32, $this->usage);
+    }
+}
+
+/**
+ * A top level over indirect instance descriptors (`ACCEL_INDIRECT_INSTANCE_BYTES` each) in
+ * `$instances`. With `$countBuffer` the GPU-written uint32 at `$countOffset` says how many of
+ * the `$maxInstances` slots are built, so a kernel can fill the buffer and size the build.
+ */
+public struct InstanceAccelerationStructureDescriptor
+{
+    public Buffer $instances;
+    public usize $instanceOffset = 0;
+    public usize $instanceStride = ACCEL_INDIRECT_INSTANCE_BYTES;
+    public uint32 $maxInstances = 0;
+    public uint32 $usage = ACCEL_USAGE_NONE;
+    public Buffer? $countBuffer = null;
+    public usize $countOffset = 0;
+
+    public constructor(
+        Buffer $instances,
+        uint32 $maxInstances,
+        Buffer? $countBuffer = null,
+        usize $countOffset = 0,
+        uint32 $usage = ACCEL_USAGE_NONE,
+        usize $instanceOffset = 0,
+        usize $instanceStride = ACCEL_INDIRECT_INSTANCE_BYTES
+    )
+    {
+        $this->instances = $instances;
+        $this->instanceOffset = $instanceOffset;
+        $this->instanceStride = $instanceStride;
+        $this->maxInstances = $maxInstances;
+        $this->usage = $usage;
+        $this->countBuffer = $countBuffer;
+        $this->countOffset = $countOffset;
+    }
+
+    internal const function abi() : AbiAccelInstances
+    {
+        ptr<mtl_buffer> $count = null;
+        Buffer? $held = $this->countBuffer;
+        if ($held != null) {
+            Buffer $b = guard $held;
+            $count = $b->raw();
+        }
+
+        return AbiAccelInstances(
+            $this->instances->raw(),
+            $this->instanceOffset as uint64,
+            $this->instanceStride as uint64,
+            $this->maxInstances,
+            $this->usage,
+            $count,
+            $this->countOffset as uint64
+        );
+    }
+}
+
+/**
+ * Bytes a structure, its build and its refit need.
+ */
+public struct AccelerationStructureSizes
+{
+    public usize $size = 0;
+    public usize $buildScratch = 0;
+    public usize $refitScratch = 0;
+}
+
+#[atomic]
+public class AccelerationStructure
+{
+    private ptr<mtl_accel> $id;
+
+    private constructor(ptr<mtl_accel> $id)
+    {
+        $this->id = $id;
+    }
+
+    destructor()
+    {
+        if ($this->id != null) {
+            cRelease(asObj($this->id));
+            $this->id:$ = null;
+        }
+    }
+
+    internal const function raw() : ptr<mtl_accel>
+    {
+        return live($this->id, 'AccelerationStructure handle is null');
+    }
+
+    internal static function adopt(ptr<mtl_accel> $id) : AccelerationStructure?
+    {
+        if ($id == null) {
+            return null;
+        }
+
+        return AccelerationStructure($id);
+    }
+
+    /**
+     * Bytes allocated for the structure.
+     */
+    public const function size() : usize
+    {
+        return cAccelSize($this->raw()) as usize;
+    }
+
+    /**
+     * The id an indirect instance descriptor names this bottom level by.
+     */
+    public const function resourceId() : uint64
+    {
+        return cAccelResourceId($this->raw());
+    }
+}
+
+public class AccelerationStructureCommandEncoder
+{
+    private ptr<mtl_accel_encoder> $id;
+    private bool $ended;
+
+    private constructor(ptr<mtl_accel_encoder> $id)
+    {
+        $this->id = $id;
+        $this->ended = false;
+    }
+
+    destructor()
+    {
+        if ($this->id != null) {
+            if (!$this->ended) {
+                cAccelEnd($this->id);
+            }
+
+            cRelease(asObj($this->id));
+            $this->id:$ = null;
+        }
+    }
+
+    internal const function raw() : ptr<mtl_accel_encoder>
+    {
+        if ($this->ended) {
+            die('mtl: acceleration structure encoder used after endEncoding');
+        }
+
+        return live($this->id, 'AccelerationStructureCommandEncoder handle is null');
+    }
+
+    internal static function adopt(ptr<mtl_accel_encoder> $id) : AccelerationStructureCommandEncoder?
+    {
+        if ($id == null) {
+            return null;
+        }
+
+        return AccelerationStructureCommandEncoder($id);
+    }
+
+    public function endEncoding() : void
+    {
+        if ($this->ended) {
+            return;
+        }
+
+        cAccelEnd($this->raw());
+        $this->ended = true;
+    }
+
+    public function setLabel(const string& $label) : void
+    {
+        cAccelSetLabel($this->raw(), $label->cstr());
+    }
+
+    /**
+     * Xcode GPU capture group. Balance with popDebugGroup before endEncoding.
+     */
+    public function pushDebugGroup(const string& $label) : void
+    {
+        cAccelPushDebugGroup($this->raw(), $label->cstr());
+    }
+
+    public function popDebugGroup() : void
+    {
+        cAccelPopDebugGroup($this->raw());
+    }
+
+    /**
+     * Write one timestamp into `$buffer` at `$index`. `barrier: true` can change GPU time.
+     */
+    public function sampleCounters(CounterSampleBuffer $buffer, uint64 $index, barrier: bool $barrier = false) : void
+    {
+        int32 $b = 0;
+        if ($barrier) {
+            $b = 1;
+        }
+
+        cAccelSampleCounters($this->raw(), $buffer->raw(), $index, $b);
+    }
+
+    public function build(
+        AccelerationStructure $structure,
+        const PrimitiveAccelerationStructureDescriptor& $desc,
+        Buffer $scratch,
+        usize $scratchOffset = 0
+    ) : void
+    {
+        $abi = $desc->abi();
+        cAccelBuildPrimitive($this->raw(), $structure->raw(), &$abi, $scratch->raw(), $scratchOffset as uint64);
+    }
+
+    public function build(
+        AccelerationStructure $structure,
+        const InstanceAccelerationStructureDescriptor& $desc,
+        Buffer $scratch,
+        usize $scratchOffset = 0
+    ) : void
+    {
+        $abi = $desc->abi();
+        cAccelBuildInstances($this->raw(), $structure->raw(), &$abi, $scratch->raw(), $scratchOffset as uint64);
+    }
+
+    /**
+     * Refit `$source` in place to moved vertices. The geometry count, triangle counts and
+     * buffers must match the build; it needs `ACCEL_USAGE_REFIT`.
+     */
+    public function refit(
+        AccelerationStructure $source,
+        const PrimitiveAccelerationStructureDescriptor& $desc,
+        Buffer $scratch,
+        usize $scratchOffset = 0
+    ) : void
+    {
+        $abi = $desc->abi();
+        cAccelRefitPrimitive($this->raw(), $source->raw(), &$abi, null, $scratch->raw(), $scratchOffset as uint64);
+    }
+
+    /**
+     * Write the compacted size of `$structure` as a uint64 into `$buffer` at `$offset`.
+     */
+    public function writeCompactedSize(AccelerationStructure $structure, Buffer $buffer, usize $offset = 0) : void
+    {
+        cAccelWriteCompactedSize($this->raw(), $structure->raw(), $buffer->raw(), $offset as uint64);
+    }
+
+    public function copyAndCompact(AccelerationStructure $source, AccelerationStructure $destination) : void
+    {
+        cAccelCopyCompact($this->raw(), $source->raw(), $destination->raw());
+    }
+}
+
+internal struct AbiAccelTriangles
+{
+    ptr<mtl_buffer> $vertexBuffer;
+    uint64 $vertexOffset;
+    uint64 $vertexStride;
+    uint32 $vertexFormat;
+    uint32 $indexType;
+    ptr<mtl_buffer> $indexBuffer;
+    uint64 $indexOffset;
+    uint64 $triangleCount;
+    uint32 $opaque;
+    uint32 $reserved;
+}
+
+internal struct AbiAccelPrimitive
+{
+    ptr<const AbiAccelTriangles> $geometries;
+    uint32 $count;
+    uint32 $usage;
+}
+
+internal struct AbiAccelInstances
+{
+    ptr<mtl_buffer> $instances;
+    uint64 $instanceOffset;
+    uint64 $instanceStride;
+    uint32 $maxInstances;
+    uint32 $usage;
+    ptr<mtl_buffer> $countBuffer;
+    uint64 $countOffset;
+}
+
+internal struct AbiAccelSizes
+{
+    uint64 $size;
+    uint64 $buildScratch;
+    uint64 $refitScratch;
+}

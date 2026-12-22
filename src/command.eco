@@ -156,6 +156,29 @@ public class CommandBuffer
         $abi = $pass->abi();
         return ComputeCommandEncoder::adopt(cCommandComputePass($this->raw(), &$abi));
     }
+
+    public function accelerationStructureCommandEncoder() : AccelerationStructureCommandEncoder?
+    {
+        return AccelerationStructureCommandEncoder::adopt(cCommandAccelPass($this->raw(), null));
+    }
+
+    /**
+     * Acceleration structure encoder with timestamp samples at its start and end (the compute
+     * pass sample shape).
+     */
+    public function accelerationStructureCommandEncoder(const ComputePassDescriptor& $pass) : AccelerationStructureCommandEncoder?
+    {
+        $abi = $pass->abi();
+        return AccelerationStructureCommandEncoder::adopt(cCommandAccelPass($this->raw(), &$abi));
+    }
+
+    /**
+     * Keep `$set` resident for this command buffer only.
+     */
+    public function useResidencySet(ResidencySet $set) : void
+    {
+        cCommandUseResidencySet($this->raw(), $set->raw());
+    }
 }
 
 public class RenderCommandEncoder
@@ -281,6 +304,14 @@ public class RenderCommandEncoder
     public function setFragmentSamplerState(SamplerState $sampler, index: uint32 $index) : void
     {
         cRenderSetFragmentSampler($this->raw(), $sampler->raw(), $index);
+    }
+
+    /**
+     * Bind `$structure` at fragment buffer index `$index` (needs `supportsRaytracingFromRender`).
+     */
+    public function setFragmentAccelerationStructure(AccelerationStructure $structure, index: uint32 $index) : void
+    {
+        cRenderSetFragmentAccel($this->raw(), $structure->raw(), $index);
     }
 
     public function setVertexTexture(Texture $texture, index: uint32 $index) : void
@@ -698,6 +729,15 @@ public class ComputeCommandEncoder
     public function setSamplerState(SamplerState $sampler, index: uint32 $index) : void
     {
         cComputeSetSampler($this->raw(), $sampler->raw(), $index);
+    }
+
+    /**
+     * Bind `$structure` at buffer index `$index`, where a kernel reads it as an
+     * `instance_acceleration_structure` (or a primitive one).
+     */
+    public function setAccelerationStructure(AccelerationStructure $structure, index: uint32 $index) : void
+    {
+        cComputeSetAccel($this->raw(), $structure->raw(), $index);
     }
 
     public function dispatchThreads(Size $threadsPerGrid, Size $threadsPerThreadgroup) : void

@@ -100,6 +100,86 @@ public class Device
         return cDeviceSupportsMetal3($this->raw()) != 0;
     }
 
+    /**
+     * Whether kernels may build and query acceleration structures. True on every Apple silicon
+     * GPU; below `GPU_FAMILY_APPLE9` it runs without ray tracing hardware.
+     */
+    public const function supportsRaytracing() : bool
+    {
+        return cDeviceSupportsRaytracing($this->raw()) != 0;
+    }
+
+    /**
+     * Whether fragment and vertex functions may query acceleration structures too.
+     */
+    public const function supportsRaytracingFromRender() : bool
+    {
+        return cDeviceSupportsRaytracingFromRender($this->raw()) != 0;
+    }
+
+    /**
+     * `supportsFamily:` with a raw `MTLGPUFamily` value (`GPU_FAMILY_*`).
+     */
+    public const function supportsFamily(uint32 $family) : bool
+    {
+        return cDeviceSupportsFamily($this->raw(), $family) != 0;
+    }
+
+    public const function accelerationStructureSizes(const PrimitiveAccelerationStructureDescriptor& $desc) : AccelerationStructureSizes
+    {
+        $abi = $desc->abi();
+        AbiAccelSizes $out = AbiAccelSizes(0, 0, 0);
+        cDeviceAccelSizesPrimitive($this->raw(), &$abi, &$out);
+        return AccelerationStructureSizes($out->size as usize, $out->buildScratch as usize, $out->refitScratch as usize);
+    }
+
+    public const function accelerationStructureSizes(const InstanceAccelerationStructureDescriptor& $desc) : AccelerationStructureSizes
+    {
+        $abi = $desc->abi();
+        AbiAccelSizes $out = AbiAccelSizes(0, 0, 0);
+        cDeviceAccelSizesInstances($this->raw(), &$abi, &$out);
+        return AccelerationStructureSizes($out->size as usize, $out->buildScratch as usize, $out->refitScratch as usize);
+    }
+
+    /**
+     * Storage for a structure of `$size` bytes (`accelerationStructureSizes`). A build fills it.
+     */
+    public function newAccelerationStructure(usize $size, string? $label = null) : AccelerationStructure?
+    {
+        string $text = $label ?? '';
+        ptr<const uint8> $cstr = null;
+        if ($label != null) {
+            $cstr:$ = $text->cstr();
+        }
+
+        return AccelerationStructure::adopt(cDeviceNewAccel($this->raw(), $size as uint64, $cstr));
+    }
+
+    /**
+     * An empty residency set with room for `$capacity` allocations before it grows. Fails before
+     * macOS 15.
+     */
+    public function newResidencySet(usize $capacity, string? $label = null) : result<ResidencySet, Error>
+    {
+        string $text = $label ?? '';
+        ptr<const uint8> $cstr = null;
+        if ($label != null) {
+            $cstr:$ = $text->cstr();
+        }
+
+        string $err = '';
+        ptr<uint8> $ep = errSpare($err);
+        ptr<mtl_residency_set> $p = cDeviceNewResidencySet($this->raw(), $capacity as uint64, $cstr, $ep, ERR_CAP);
+        if ($p == null) {
+            return .error(Error::other(takeCString($ep)));
+        }
+
+        ResidencySet $set = guard ResidencySet::adopt($p) else {
+            return .error(Error::other('residency set pointer was null'));
+        }
+        return .ok($set);
+    }
+
     public function newCommandQueue(string? $label = null) : CommandQueue?
     {
         string $text = guard $label else {

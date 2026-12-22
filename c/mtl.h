@@ -428,6 +428,102 @@ void mtl_compute_dispatch_indirect(
     uint64_t gh,
     uint64_t gd);
 
+/* ray tracing: acceleration structures, their encoder, residency sets */
+
+/*
+ * One triangle geometry of a primitive acceleration structure. Vertices are
+ * read at vertex_offset + i * vertex_stride in vertex_format (float3 = 30);
+ * indices are index_type (uint32 = 1) at index_offset. opaque 0 sends every
+ * hit through the query's candidate loop (alpha test).
+ */
+typedef struct {
+    void *vertex_buffer;
+    uint64_t vertex_offset;
+    uint64_t vertex_stride;
+    uint32_t vertex_format;
+    uint32_t index_type;
+    void *index_buffer;
+    uint64_t index_offset;
+    uint64_t triangle_count;
+    uint32_t opaque;
+    uint32_t reserved;
+} mtl_accel_triangles;
+
+/* usage bits: MTLAccelerationStructureUsage (refit 1, prefer fast build 2, extended limits 4) */
+typedef struct {
+    const mtl_accel_triangles *geometries;
+    uint32_t count;
+    uint32_t usage;
+} mtl_accel_primitive;
+
+/*
+ * An instance acceleration structure over indirect instance descriptors
+ * (MTLIndirectAccelerationStructureInstanceDescriptor, 72 bytes, each names
+ * its bottom level by resource id). count_buffer NULL builds max_instances;
+ * otherwise the GPU-written uint32 at count_offset is the count.
+ */
+typedef struct {
+    void *instance_buffer;
+    uint64_t instance_offset;
+    uint64_t instance_stride;
+    uint32_t max_instances;
+    uint32_t usage;
+    void *count_buffer;
+    uint64_t count_offset;
+} mtl_accel_instances;
+
+typedef struct {
+    uint64_t size;
+    uint64_t build_scratch;
+    uint64_t refit_scratch;
+} mtl_accel_sizes;
+
+int32_t mtl_device_supports_raytracing(void *device);
+int32_t mtl_device_supports_raytracing_from_render(void *device);
+int32_t mtl_device_supports_family(void *device, uint32_t family);
+void mtl_device_accel_sizes_primitive(void *device, const mtl_accel_primitive *desc, mtl_accel_sizes *out);
+void mtl_device_accel_sizes_instances(void *device, const mtl_accel_instances *desc, mtl_accel_sizes *out);
+void *mtl_device_new_accel(void *device, uint64_t size, const char *label);
+uint64_t mtl_accel_size(void *accel);
+uint64_t mtl_accel_resource_id(void *accel);
+uint64_t mtl_buffer_gpu_address(void *buffer);
+
+void *mtl_command_accel_pass(void *cmd, const mtl_compute_pass *pass);
+void mtl_accel_end(void *enc);
+void mtl_accel_set_label(void *enc, const char *label);
+void mtl_accel_push_debug_group(void *enc, const char *label);
+void mtl_accel_pop_debug_group(void *enc);
+void mtl_accel_sample_counters(void *enc, void *buf, uint64_t index, int32_t barrier);
+void mtl_accel_build_primitive(void *enc, void *accel, const mtl_accel_primitive *desc, void *scratch, uint64_t scratch_offset);
+void mtl_accel_build_instances(void *enc, void *accel, const mtl_accel_instances *desc, void *scratch, uint64_t scratch_offset);
+void mtl_accel_refit_primitive(
+    void *enc,
+    void *source,
+    const mtl_accel_primitive *desc,
+    void *destination,
+    void *scratch,
+    uint64_t scratch_offset);
+void mtl_accel_write_compacted_size(void *enc, void *accel, void *buffer, uint64_t offset);
+void mtl_accel_copy_compact(void *enc, void *source, void *destination);
+void mtl_compute_set_accel(void *enc, void *accel, uint32_t index);
+void mtl_render_set_fragment_accel(void *enc, void *accel, uint32_t index);
+
+/*
+ * Residency sets (macOS 15, iOS 18): a set attached to a queue keeps every
+ * allocation in it resident for all of that queue's command buffers, so a
+ * kernel may reach any of them (a bottom level through an instance) without
+ * a useResources walk per encoder. NULL where the OS has none.
+ */
+void *mtl_device_new_residency_set(void *device, uint64_t capacity, const char *label, char *err, size_t err_cap);
+void mtl_residency_add(void *set, void *allocation);
+void mtl_residency_remove(void *set, void *allocation);
+void mtl_residency_commit(void *set);
+void mtl_residency_request(void *set);
+uint64_t mtl_residency_allocated_size(void *set);
+void mtl_queue_add_residency_set(void *queue, void *set);
+void mtl_queue_remove_residency_set(void *queue, void *set);
+void mtl_command_use_residency_set(void *cmd, void *set);
+
 /* layer / drawable */
 
 void *mtl_layer_create(void *device, uint64_t width, uint64_t height, uint32_t pixel_format);

@@ -42,6 +42,14 @@ public class Buffer
     }
 
     /**
+     * The buffer's GPU virtual address, for a structure that points at it from a shader.
+     */
+    public const function gpuAddress() : uint64
+    {
+        return cBufferGpuAddress($this->raw());
+    }
+
+    /**
      * CPU pointer. Null for `private` storage.
      */
     public function contents() : ptr<uint8>

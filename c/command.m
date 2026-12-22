@@ -2,28 +2,28 @@
 
 #include <stddef.h>
 
-static NSString *mtl_label(const char *label)
+NSString *mtl_label(const char *label)
 {
     return label != NULL ? [NSString stringWithUTF8String:label] : nil;
 }
 
-static void mtl_encoder_set_label(id<MTLCommandEncoder> e, const char *label)
+void mtl_encoder_set_label(id<MTLCommandEncoder> e, const char *label)
 {
     e.label = mtl_label(label);
 }
 
-static void mtl_encoder_push_debug_group(id<MTLCommandEncoder> e, const char *label)
+void mtl_encoder_push_debug_group(id<MTLCommandEncoder> e, const char *label)
 {
     [e pushDebugGroup:label != NULL ? [NSString stringWithUTF8String:label] : @""];
 }
 
-static void mtl_encoder_pop_debug_group(id<MTLCommandEncoder> e)
+void mtl_encoder_pop_debug_group(id<MTLCommandEncoder> e)
 {
     [e popDebugGroup];
 }
 
 /* sampleCountersInBuffer is on render/blit/compute, not MTLCommandEncoder */
-static void mtl_encoder_sample_counters(id e, void *buf, uint64_t index, int32_t barrier)
+void mtl_encoder_sample_counters(id e, void *buf, uint64_t index, int32_t barrier)
 {
     if (buf == NULL) {
         return;

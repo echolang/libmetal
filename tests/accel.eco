@@ -1,0 +1,147 @@
+#[if: os == darwin || os == ios]
+internal struct AccelInstanceRow
+{
+    float32[12] $transform;
+    uint32 $options;
+    uint32 $mask;
+    uint32 $functionTableOffset;
+    uint32 $userId;
+    uint64 $structure;
+}
+
+test indirect_instance_rows_are_72_bytes
+{
+    assert(mem::size<AccelInstanceRow>() == mtl::ACCEL_INDIRECT_INSTANCE_BYTES);
+}
+
+test builds_a_bottom_and_a_top_level
+{
+    if (!mtl::available()) {
+        die('mtl: no Metal device');
+    }
+
+    mtl::Device $d = guard mtl::Device::systemDefault() else {
+        die('mtl: systemDefault returned null');
+    }
+
+    if (!$d->supportsRaytracing()) {
+        return;
+    }
+
+    mtl::CommandQueue $q = guard $d->newCommandQueue() else {
+        die('mtl: no command queue');
+    }
+
+    float32[9] $vertices = [0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f];
+    uint32[3] $indices = [0, 1, 2];
+    mtl::Buffer $vb = guard $d->newBuffer(bytes: ptr<uint8>(&$vertices) as ptr<uint8>, 36) else {
+        die('mtl: no vertex buffer');
+    }
+
+    mtl::Buffer $ib = guard $d->newBuffer(bytes: ptr<uint8>(&$indices) as ptr<uint8>, 12) else {
+        die('mtl: no index buffer');
+    }
+
+    $blasDesc = mtl::PrimitiveAccelerationStructureDescriptor();
+    $blasDesc->usage = mtl::ACCEL_USAGE_REFIT;
+    $blasDesc->add(mtl::AccelerationStructureTriangles($vertexBuffer: $vb, $indexBuffer: $ib, $triangles: 1));
+    assert($blasDesc->count() == 1);
+    mtl::AccelerationStructureSizes $sizes = $d->accelerationStructureSizes($blasDesc);
+    assert($sizes->size > 0);
+    assert($sizes->buildScratch > 0);
+
+    mtl::AccelerationStructure $blas = guard $d->newAccelerationStructure($sizes->size, 'test.blas') else {
+        die('mtl: no bottom level');
+    }
+
+    assert($blas->size() >= $sizes->size);
+    assert($blas->resourceId() != 0);
+
+    mtl::Buffer $instances = guard $d->newBuffer(mtl::ACCEL_INDIRECT_INSTANCE_BYTES * 4) else {
+        die('mtl: no instance buffer');
+    }
+
+    mtl::Buffer $count = guard $d->newBuffer(4) else {
+        die('mtl: no count buffer');
+    }
+
+    ptr<uint8> $rawCount = $count->contents();
+    $counts = $rawCount:$ as ptr<uint32>;
+    $counts:$[0] = 1;
+    ptr<uint8> $rawRows = $instances->contents();
+    $rows = $rawRows:$ as ptr<AccelInstanceRow>;
+    $rows:$[0] = AccelInstanceRow(
+        [1.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f],
+        0,
+        0xFF,
+        0,
+        3,
+        $blas->resourceId()
+    );
+
+    $tlasDesc = mtl::InstanceAccelerationStructureDescriptor($instances: $instances, $maxInstances: 4, $countBuffer: $count);
+    mtl::AccelerationStructureSizes $topSizes = $d->accelerationStructureSizes($tlasDesc);
+    assert($topSizes->size > 0);
+    mtl::AccelerationStructure $tlas = guard $d->newAccelerationStructure($topSizes->size, 'test.tlas') else {
+        die('mtl: no top level');
+    }
+
+    usize $scratchBytes = $sizes->buildScratch;
+    if ($topSizes->buildScratch > $scratchBytes) {
+        $scratchBytes = $topSizes->buildScratch;
+    }
+
+    if ($sizes->refitScratch > $scratchBytes) {
+        $scratchBytes = $sizes->refitScratch;
+    }
+
+    mtl::Buffer $scratch = guard $d->newBuffer($scratchBytes, .devicePrivate) else {
+        die('mtl: no scratch');
+    }
+
+    mtl::Buffer $compacted = guard $d->newBuffer(8) else {
+        die('mtl: no compacted size buffer');
+    }
+
+    mtl::CommandBuffer $cmd = guard $q->commandBuffer() else {
+        die('mtl: no command buffer');
+    }
+
+    mtl::AccelerationStructureCommandEncoder $enc = guard $cmd->accelerationStructureCommandEncoder() else {
+        die('mtl: no acceleration structure encoder');
+    }
+
+    $enc->build($blas, $blasDesc, $scratch);
+    $enc->endEncoding();
+
+    mtl::AccelerationStructureCommandEncoder $next = guard $cmd->accelerationStructureCommandEncoder() else {
+        die('mtl: no acceleration structure encoder');
+    }
+
+    $next->refit($blas, $blasDesc, $scratch);
+    $next->writeCompactedSize($blas, $compacted);
+    $next->build($tlas, $tlasDesc, $scratch);
+    $next->endEncoding();
+    $cmd->commit();
+    $cmd->waitUntilCompleted();
+    assert($cmd->status() == mtl::CommandBufferStatus::completed);
+
+    ptr<uint8> $rawSize = $compacted->contents();
+    $compactedSize = $rawSize:$ as ptr<uint64>;
+    assert($compactedSize:$[0] > 0);
+    assert($compactedSize:$[0] as usize <= $sizes->size);
+
+    // residency sets need macOS 15; older systems report an error rather than a set
+    $made = $d->newResidencySet(2, 'test.resident');
+    if ($made->failed()) {
+        return;
+    }
+
+    mtl::ResidencySet $set = $made->unwrap();
+    $set->add($blas);
+    $set->commit();
+    assert($set->allocatedSize() > 0);
+    $set->remove($blas);
+    $set->commit();
+}
+#[end]

@@ -14,4 +14,11 @@ void mtl_copy_error(NSError *err, char *buf, size_t cap);
 id mtl_id(void *p);
 void *mtl_retain_id(id obj);
 
+/* shared by every encoder kind (command.m, accel.m) */
+NSString *mtl_label(const char *label);
+void mtl_encoder_set_label(id<MTLCommandEncoder> e, const char *label);
+void mtl_encoder_push_debug_group(id<MTLCommandEncoder> e, const char *label);
+void mtl_encoder_pop_debug_group(id<MTLCommandEncoder> e);
+void mtl_encoder_sample_counters(id e, void *buf, uint64_t index, int32_t barrier);
+
 #endif

@@ -85,7 +85,7 @@ public class Texture
         return cTextureHeight($this->raw()) as usize;
     }
 
-    public function replace(Region $region, ptr<uint8> $bytes, usize $bytesPerRow, uint32 $mipmapLevel = 0) : void
+    public function replace(Region $region, ptr<const uint8> $bytes, usize $bytesPerRow, uint32 $mipmapLevel = 0) : void
     {
         cTextureReplace(
             $this->raw(),
@@ -110,7 +110,7 @@ public class Texture
      */
     public function replace(
         Region $region,
-        ptr<uint8> $bytes,
+        ptr<const uint8> $bytes,
         usize $bytesPerRow,
         uint32 $mipmapLevel,
         slice: uint32 $slice,

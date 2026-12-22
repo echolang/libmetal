@@ -20,7 +20,10 @@ internal function live<T>(ptr<T> $p, string $what) : ptr<T>
 
 internal function asObj<T>(ptr<T> $p) : ptr<uint8>
 {
-    return $p:$ as ptr<uint8>;
+    // an opaque Objective-C handle, only ever handed back to the runtime
+    unsafe {
+        return $p:$ as ptr<uint8>;
+    }
 }
 
 internal function takeCString(ptr<uint8> $buf) : string

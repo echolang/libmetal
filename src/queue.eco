@@ -36,6 +36,19 @@ public class CommandQueue
         return CommandQueue($id);
     }
 
+    /**
+     * Keep `$set` resident for every command buffer of this queue from now on.
+     */
+    public function addResidencySet(ResidencySet $set) : void
+    {
+        cQueueAddResidencySet($this->raw(), $set->raw());
+    }
+
+    public function removeResidencySet(ResidencySet $set) : void
+    {
+        cQueueRemoveResidencySet($this->raw(), $set->raw());
+    }
+
     public function commandBuffer() : CommandBuffer?
     {
         return CommandBuffer::adopt(cQueueCommandBuffer($this->raw()));

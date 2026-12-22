@@ -1,0 +1,185 @@
+/*
+ * Hardware ray query, end to end: one triangle in a bottom level, one instance of it lifted
+ * one metre in a top level, an 8 x 8 grid of rays along +z traced by a kernel that spirv-cross
+ * made from `raytrace.comp` (GLSL `GL_EXT_ray_query`). Prints the hit grid: the distance where a
+ * ray met the triangle, `.` where it missed.
+ *
+ *   echoc run --target raytrace
+ */
+
+/**
+ * One `MTLIndirectAccelerationStructureInstanceDescriptor`: a column-major packed 4x3 transform,
+ * options, mask, intersection function table offset, user id, then the bottom level's id.
+ */
+internal struct IndirectInstance
+{
+    float32[12] $transform;
+    uint32 $options;
+    uint32 $mask;
+    uint32 $functionTableOffset;
+    uint32 $userId;
+    uint64 $structure;
+}
+
+internal struct TraceParams
+{
+    float32 $x;
+    float32 $y;
+    float32 $z;
+    float32 $w;
+}
+
+if (!mtl::available()) {
+    die('no Metal device');
+}
+
+mtl::Device $d = guard mtl::Device::systemDefault() else {
+    die('systemDefault returned null');
+}
+
+if (!$d->supportsRaytracing()) {
+    die('this GPU has no ray tracing');
+}
+
+echo "ray tracing: hardware {$d->supportsFamily(mtl::GPU_FAMILY_APPLE9)}, from render {$d->supportsRaytracingFromRender()}";
+
+mtl::CommandQueue $q = guard $d->newCommandQueue() else {
+    die('no command queue');
+}
+
+// a triangle in the z = 0 plane over the lower left of the ray grid
+float32[9] $vertices = [-0.6f, -0.6f, 0.0f, 0.6f, -0.6f, 0.0f, -0.6f, 0.6f, 0.0f];
+uint32[3] $indices = [0, 1, 2];
+mtl::Buffer $vb = guard $d->newBuffer(bytes: ptr<uint8>(&$vertices) as ptr<uint8>, 36) else {
+    die('no vertex buffer');
+}
+
+mtl::Buffer $ib = guard $d->newBuffer(bytes: ptr<uint8>(&$indices) as ptr<uint8>, 12) else {
+    die('no index buffer');
+}
+
+$blasDesc = mtl::PrimitiveAccelerationStructureDescriptor();
+$blasDesc->add(mtl::AccelerationStructureTriangles($vertexBuffer: $vb, $indexBuffer: $ib, $triangles: 1));
+mtl::AccelerationStructureSizes $blasSizes = $d->accelerationStructureSizes($blasDesc);
+mtl::AccelerationStructure $blas = guard $d->newAccelerationStructure($blasSizes->size, 'triangle') else {
+    die('no bottom level');
+}
+
+// the instance: identity rotation, lifted 1 m along +z, user id 7
+mtl::Buffer $instances = guard $d->newBuffer(mtl::ACCEL_INDIRECT_INSTANCE_BYTES) else {
+    die('no instance buffer');
+}
+
+ptr<uint8> $rawInstances = $instances->contents();
+$rows = $rawInstances:$ as ptr<IndirectInstance>;
+$rows:$[0] = IndirectInstance(
+    [1.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 1.0f],
+    0,
+    0xFF,
+    0,
+    7,
+    $blas->resourceId()
+);
+
+$tlasDesc = mtl::InstanceAccelerationStructureDescriptor($instances: $instances, $maxInstances: 1);
+mtl::AccelerationStructureSizes $tlasSizes = $d->accelerationStructureSizes($tlasDesc);
+mtl::AccelerationStructure $tlas = guard $d->newAccelerationStructure($tlasSizes->size, 'scene') else {
+    die('no top level');
+}
+
+usize $scratchBytes = $blasSizes->buildScratch;
+if ($tlasSizes->buildScratch > $scratchBytes) {
+    $scratchBytes = $tlasSizes->buildScratch;
+}
+
+mtl::Buffer $scratch = guard $d->newBuffer($scratchBytes, .devicePrivate) else {
+    die('no scratch buffer');
+}
+
+// the bottom level reached through the instance must be resident for the query
+mtl::ResidencySet $resident = guard $d->newResidencySet(4, 'raytrace') else ($e) {
+    die($e->message());
+}
+
+$resident->add($blas);
+$resident->commit();
+$q->addResidencySet($resident);
+
+mtl::CommandBuffer $build = guard $q->commandBuffer() else {
+    die('no command buffer');
+}
+
+mtl::AccelerationStructureCommandEncoder $ae = guard $build->accelerationStructureCommandEncoder() else {
+    die('no acceleration structure encoder');
+}
+
+$ae->build($blas, $blasDesc, $scratch);
+$ae->endEncoding();
+
+// a second encoder orders the top level after the bottom level it names
+mtl::AccelerationStructureCommandEncoder $te = guard $build->accelerationStructureCommandEncoder() else {
+    die('no acceleration structure encoder');
+}
+
+$te->build($tlas, $tlasDesc, $scratch);
+$te->endEncoding();
+$build->commit();
+$build->waitUntilCompleted();
+
+mtl::Library $lib = guard $d->newLibrary(source: std::embed::text('raytrace.metal'), mtl::CompileOptions(true, .v2_4)) else ($e) {
+    die($e->message());
+}
+
+mtl::Function $fn = guard $lib->newFunction('main0') else {
+    die('missing main0');
+}
+
+mtl::ComputePipelineState $ps = guard $d->newComputePipelineState($fn) else ($e) {
+    die($e->message());
+}
+
+mtl::Buffer $out = guard $d->newBuffer(64 * 4) else {
+    die('no output buffer');
+}
+
+mtl::CommandBuffer $cmd = guard $q->commandBuffer() else {
+    die('no command buffer');
+}
+
+mtl::ComputeCommandEncoder $enc = guard $cmd->computeCommandEncoder() else {
+    die('no compute encoder');
+}
+
+$enc->setComputePipelineState($ps);
+$enc->setBuffer($out, index: 0);
+$enc->setBytes(TraceParams(0.0f, 0.0f, 1.0f, 0.0f), index: 1);
+$enc->setAccelerationStructure($tlas, index: 15);
+$enc->dispatchThreads(mtl::Size(8, 8), mtl::Size(8, 8));
+$enc->endEncoding();
+$cmd->commit();
+$cmd->waitUntilCompleted();
+
+ptr<uint8> $rawOut = $out->contents();
+$hits = $rawOut:$ as ptr<float32>;
+int32 $y = 7;
+int32 $hitCount = 0;
+while ($y >= 0) {
+    $line = str::text();
+    int32 $x = 0;
+    while ($x < 8) {
+        float32 $t = $hits:$[$y * 8 + $x];
+        if ($t < 0.0f) {
+            $line->append(' .  ');
+        } else {
+            $line->append("{$t:.1f} ");
+            $hitCount++;
+        }
+
+        $x++;
+    }
+
+    echo $line->take();
+    $y = $y - 1;
+}
+
+echo "hits {$hitCount}";
