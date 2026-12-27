@@ -587,6 +587,38 @@ void mtl_blit_copy_texture(
      destinationOrigin:MTLOriginMake((NSUInteger)dst_ox, (NSUInteger)dst_oy, (NSUInteger)dst_oz)];
 }
 
+void mtl_blit_copy_texture_to_buffer(
+    void *enc, void *src, uint32_t slice, uint32_t level, uint64_t width, uint64_t height,
+    void *dst, uint64_t offset, uint64_t bytes_per_row, uint64_t bytes_per_image)
+{
+    id<MTLBlitCommandEncoder> e = mtl_id(enc);
+    [e copyFromTexture:mtl_id(src)
+                     sourceSlice:(NSUInteger)slice
+                     sourceLevel:(NSUInteger)level
+                    sourceOrigin:MTLOriginMake(0, 0, 0)
+                      sourceSize:MTLSizeMake((NSUInteger)width, (NSUInteger)height, 1)
+                        toBuffer:mtl_id(dst)
+               destinationOffset:(NSUInteger)offset
+          destinationBytesPerRow:(NSUInteger)bytes_per_row
+        destinationBytesPerImage:(NSUInteger)bytes_per_image];
+}
+
+void mtl_blit_copy_buffer_to_texture(
+    void *enc, void *src, uint64_t offset, uint64_t bytes_per_row, uint64_t bytes_per_image,
+    uint64_t width, uint64_t height, void *dst, uint32_t slice, uint32_t level)
+{
+    id<MTLBlitCommandEncoder> e = mtl_id(enc);
+    [e copyFromBuffer:mtl_id(src)
+               sourceOffset:(NSUInteger)offset
+          sourceBytesPerRow:(NSUInteger)bytes_per_row
+        sourceBytesPerImage:(NSUInteger)bytes_per_image
+                 sourceSize:MTLSizeMake((NSUInteger)width, (NSUInteger)height, 1)
+                  toTexture:mtl_id(dst)
+           destinationSlice:(NSUInteger)slice
+           destinationLevel:(NSUInteger)level
+          destinationOrigin:MTLOriginMake(0, 0, 0)];
+}
+
 void mtl_compute_end(void *enc)
 {
     @autoreleasepool {

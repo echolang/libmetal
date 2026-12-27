@@ -563,6 +563,35 @@ public class BlitCommandEncoder
     }
 
     /**
+     * One level of a texture from a buffer. Rows are `$bytesPerRow` apart, `$bytesPerImage` in all;
+     * a row of a block format is a row of blocks.
+     */
+    public function copyFromBuffer(
+        Buffer $source,
+        Size $sourceSize,
+        toTexture: Texture $destination,
+        bytesPerRow: usize $bytesPerRow,
+        bytesPerImage: usize $bytesPerImage,
+        offset: usize $offset = 0,
+        destinationSlice: uint32 $destinationSlice = 0,
+        destinationLevel: uint32 $destinationLevel = 0
+    ) : void
+    {
+        cBlitCopyBufferToTexture(
+            $this->raw(),
+            $source->raw(),
+            $offset as uint64,
+            $bytesPerRow as uint64,
+            $bytesPerImage as uint64,
+            $sourceSize->width as uint64,
+            $sourceSize->height as uint64,
+            $destination->raw(),
+            $destinationSlice,
+            $destinationLevel
+        );
+    }
+
+    /**
      * Set every byte of `$size` bytes at `$offset` in `$buffer` to `$value`.
      */
     public function fillBuffer(Buffer $buffer, usize $offset, usize $size, uint8 $value) : void
@@ -574,6 +603,33 @@ public class BlitCommandEncoder
     public function generateMipmaps(Texture $texture) : void
     {
         cBlitGenerateMipmaps($this->raw(), $texture->raw());
+    }
+
+    /**
+     * One level of a texture into a buffer, rows from the top, `$bytesPerRow` apart.
+     */
+    public function copyFromTexture(
+        Texture $source,
+        Size $sourceSize,
+        toBuffer: Buffer $destination,
+        bytesPerRow: usize $bytesPerRow,
+        offset: usize $offset = 0,
+        sourceSlice: uint32 $sourceSlice = 0,
+        sourceLevel: uint32 $sourceLevel = 0
+    ) : void
+    {
+        cBlitCopyTextureToBuffer(
+            $this->raw(),
+            $source->raw(),
+            $sourceSlice,
+            $sourceLevel,
+            $sourceSize->width as uint64,
+            $sourceSize->height as uint64,
+            $destination->raw(),
+            $offset as uint64,
+            $bytesPerRow as uint64,
+            ($bytesPerRow * $sourceSize->height) as uint64
+        );
     }
 
     public function copyFromTexture(

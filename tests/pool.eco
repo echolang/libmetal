@@ -43,4 +43,22 @@ test an_ended_encoder_belongs_to_its_handle_alone
     assert(cRetainCount($blitId) == 1);
     assert(cRetainCount($computeId) == 1);
 }
+
+test a_buffer_whose_contents_were_asked_for_belongs_to_its_handle_alone
+{
+    if (!mtl::available()) {
+        die('mtl: no Metal device');
+    }
+
+    mtl::Device $d = guard mtl::Device::systemDefault() else {
+        die('mtl: systemDefault returned null');
+    }
+
+    mtl::Buffer $b = guard $d->newBuffer(64, .shared) else {
+        die('mtl: no buffer');
+    }
+    ptr<uint8> $bytes = $b->contents();
+    assert($bytes:$ != null);
+    assert(cRetainCount($b->raw() as ptr<const uint8>) == 1);
+}
 #[end]

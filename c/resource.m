@@ -76,8 +76,11 @@ uint64_t mtl_buffer_length(void *buffer)
 
 void *mtl_buffer_contents(void *buffer)
 {
-    id<MTLBuffer> b = mtl_id(buffer);
-    return b.contents;
+    /* ARC retains and autoreleases the owner of an inner pointer: without a pool it never dies */
+    @autoreleasepool {
+        id<MTLBuffer> b = mtl_id(buffer);
+        return b.contents;
+    }
 }
 
 void mtl_texture_replace(

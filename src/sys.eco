@@ -360,6 +360,30 @@ internal extern {
         uint64 $dstOy,
         uint64 $dstOz
     ) : void;
+    function mtl_blit_copy_texture_to_buffer as cBlitCopyTextureToBuffer(
+        ptr<mtl_blit_encoder> $enc,
+        ptr<mtl_texture> $src,
+        uint32 $slice,
+        uint32 $level,
+        uint64 $width,
+        uint64 $height,
+        ptr<mtl_buffer> $dst,
+        uint64 $offset,
+        uint64 $bytesPerRow,
+        uint64 $bytesPerImage
+    ) : void;
+    function mtl_blit_copy_buffer_to_texture as cBlitCopyBufferToTexture(
+        ptr<mtl_blit_encoder> $enc,
+        ptr<mtl_buffer> $src,
+        uint64 $offset,
+        uint64 $bytesPerRow,
+        uint64 $bytesPerImage,
+        uint64 $width,
+        uint64 $height,
+        ptr<mtl_texture> $dst,
+        uint32 $slice,
+        uint32 $level
+    ) : void;
 
     function mtl_compute_end as cComputeEnd(ptr<mtl_compute_encoder> $enc) : void;
     function mtl_compute_set_label as cComputeSetLabel(ptr<mtl_compute_encoder> $enc, ptr<const uint8> $label) : void;

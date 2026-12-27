@@ -24,6 +24,8 @@ public enum PixelFormat : uint32
     case rgba32Float = 125;
     case bc1Rgba = 130;
     case bc3Rgba = 134;
+    case bc4RUnorm = 140;
+    case bc5RgUnorm = 142;
     case bc7RgbaUnorm = 152;
     case bc7RgbaUnorm_srgb = 153;
     case astc4x4Srgb = 186;

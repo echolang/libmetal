@@ -397,6 +397,12 @@ void mtl_blit_copy_texture(
     uint64_t dst_ox,
     uint64_t dst_oy,
     uint64_t dst_oz);
+void mtl_blit_copy_texture_to_buffer(
+    void *enc, void *src, uint32_t slice, uint32_t level, uint64_t width, uint64_t height,
+    void *dst, uint64_t offset, uint64_t bytes_per_row, uint64_t bytes_per_image);
+void mtl_blit_copy_buffer_to_texture(
+    void *enc, void *src, uint64_t offset, uint64_t bytes_per_row, uint64_t bytes_per_image,
+    uint64_t width, uint64_t height, void *dst, uint32_t slice, uint32_t level);
 
 /* compute encoder */
 
