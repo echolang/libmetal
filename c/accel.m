@@ -82,25 +82,31 @@ static void mtl_write_sizes(MTLAccelerationStructureSizes s, mtl_accel_sizes *ou
 
 void mtl_device_accel_sizes_primitive(void *device, const mtl_accel_primitive *desc, mtl_accel_sizes *out)
 {
-    id<MTLDevice> d = mtl_id(device);
-    mtl_write_sizes([d accelerationStructureSizesWithDescriptor:mtl_primitive_desc(desc)], out);
+    @autoreleasepool {
+        id<MTLDevice> d = mtl_id(device);
+        mtl_write_sizes([d accelerationStructureSizesWithDescriptor:mtl_primitive_desc(desc)], out);
+    }
 }
 
 void mtl_device_accel_sizes_instances(void *device, const mtl_accel_instances *desc, mtl_accel_sizes *out)
 {
-    id<MTLDevice> d = mtl_id(device);
-    mtl_write_sizes([d accelerationStructureSizesWithDescriptor:mtl_instance_desc(desc)], out);
+    @autoreleasepool {
+        id<MTLDevice> d = mtl_id(device);
+        mtl_write_sizes([d accelerationStructureSizesWithDescriptor:mtl_instance_desc(desc)], out);
+    }
 }
 
 void *mtl_device_new_accel(void *device, uint64_t size, const char *label)
 {
-    id<MTLDevice> d = mtl_id(device);
-    id<MTLAccelerationStructure> a = [d newAccelerationStructureWithSize:(NSUInteger)size];
-    if (a != nil && label != NULL) {
-        a.label = mtl_label(label);
-    }
+    @autoreleasepool {
+        id<MTLDevice> d = mtl_id(device);
+        id<MTLAccelerationStructure> a = [d newAccelerationStructureWithSize:(NSUInteger)size];
+        if (a != nil && label != NULL) {
+            a.label = mtl_label(label);
+        }
 
-    return mtl_retain_id(a);
+        return mtl_retain_id(a);
+    }
 }
 
 uint64_t mtl_accel_size(void *accel)
@@ -123,24 +129,28 @@ uint64_t mtl_buffer_gpu_address(void *buffer)
 
 void *mtl_command_accel_pass(void *cmd, const mtl_compute_pass *pass)
 {
-    id<MTLCommandBuffer> c = mtl_id(cmd);
+    @autoreleasepool {
+        id<MTLCommandBuffer> c = mtl_id(cmd);
 
-    if (pass == NULL || pass->sample.sample_buffer == NULL) {
-        return mtl_retain_id([c accelerationStructureCommandEncoder]);
+        if (pass == NULL || pass->sample.sample_buffer == NULL) {
+            return mtl_retain_id([c accelerationStructureCommandEncoder]);
+        }
+
+        MTLAccelerationStructurePassDescriptor *pd = [MTLAccelerationStructurePassDescriptor accelerationStructurePassDescriptor];
+        MTLAccelerationStructurePassSampleBufferAttachmentDescriptor *sa = pd.sampleBufferAttachments[0];
+        sa.sampleBuffer = mtl_id(pass->sample.sample_buffer);
+        sa.startOfEncoderSampleIndex = (NSUInteger)pass->sample.index[0];
+        sa.endOfEncoderSampleIndex = (NSUInteger)pass->sample.index[1];
+        return mtl_retain_id([c accelerationStructureCommandEncoderWithDescriptor:pd]);
     }
-
-    MTLAccelerationStructurePassDescriptor *pd = [MTLAccelerationStructurePassDescriptor accelerationStructurePassDescriptor];
-    MTLAccelerationStructurePassSampleBufferAttachmentDescriptor *sa = pd.sampleBufferAttachments[0];
-    sa.sampleBuffer = mtl_id(pass->sample.sample_buffer);
-    sa.startOfEncoderSampleIndex = (NSUInteger)pass->sample.index[0];
-    sa.endOfEncoderSampleIndex = (NSUInteger)pass->sample.index[1];
-    return mtl_retain_id([c accelerationStructureCommandEncoderWithDescriptor:pd]);
 }
 
 void mtl_accel_end(void *enc)
 {
-    id<MTLAccelerationStructureCommandEncoder> e = mtl_id(enc);
-    [e endEncoding];
+    @autoreleasepool {
+        id<MTLAccelerationStructureCommandEncoder> e = mtl_id(enc);
+        [e endEncoding];
+    }
 }
 
 void mtl_accel_set_label(void *enc, const char *label)
@@ -165,20 +175,24 @@ void mtl_accel_sample_counters(void *enc, void *buf, uint64_t index, int32_t bar
 
 void mtl_accel_build_primitive(void *enc, void *accel, const mtl_accel_primitive *desc, void *scratch, uint64_t scratch_offset)
 {
-    id<MTLAccelerationStructureCommandEncoder> e = mtl_id(enc);
-    [e buildAccelerationStructure:mtl_id(accel)
-                       descriptor:mtl_primitive_desc(desc)
-                    scratchBuffer:mtl_id(scratch)
-              scratchBufferOffset:(NSUInteger)scratch_offset];
+    @autoreleasepool {
+        id<MTLAccelerationStructureCommandEncoder> e = mtl_id(enc);
+        [e buildAccelerationStructure:mtl_id(accel)
+                           descriptor:mtl_primitive_desc(desc)
+                        scratchBuffer:mtl_id(scratch)
+                  scratchBufferOffset:(NSUInteger)scratch_offset];
+    }
 }
 
 void mtl_accel_build_instances(void *enc, void *accel, const mtl_accel_instances *desc, void *scratch, uint64_t scratch_offset)
 {
-    id<MTLAccelerationStructureCommandEncoder> e = mtl_id(enc);
-    [e buildAccelerationStructure:mtl_id(accel)
-                       descriptor:mtl_instance_desc(desc)
-                    scratchBuffer:mtl_id(scratch)
-              scratchBufferOffset:(NSUInteger)scratch_offset];
+    @autoreleasepool {
+        id<MTLAccelerationStructureCommandEncoder> e = mtl_id(enc);
+        [e buildAccelerationStructure:mtl_id(accel)
+                           descriptor:mtl_instance_desc(desc)
+                        scratchBuffer:mtl_id(scratch)
+                  scratchBufferOffset:(NSUInteger)scratch_offset];
+    }
 }
 
 void mtl_accel_refit_primitive(
@@ -189,13 +203,15 @@ void mtl_accel_refit_primitive(
     void *scratch,
     uint64_t scratch_offset)
 {
-    id<MTLAccelerationStructureCommandEncoder> e = mtl_id(enc);
-    // a null destination refits in place
-    [e refitAccelerationStructure:mtl_id(source)
-                       descriptor:mtl_primitive_desc(desc)
-                      destination:destination != NULL ? mtl_id(destination) : nil
-                    scratchBuffer:mtl_id(scratch)
-              scratchBufferOffset:(NSUInteger)scratch_offset];
+    @autoreleasepool {
+        id<MTLAccelerationStructureCommandEncoder> e = mtl_id(enc);
+        // a null destination refits in place
+        [e refitAccelerationStructure:mtl_id(source)
+                           descriptor:mtl_primitive_desc(desc)
+                          destination:destination != NULL ? mtl_id(destination) : nil
+                        scratchBuffer:mtl_id(scratch)
+                  scratchBufferOffset:(NSUInteger)scratch_offset];
+    }
 }
 
 void mtl_accel_write_compacted_size(void *enc, void *accel, void *buffer, uint64_t offset)
@@ -228,31 +244,33 @@ void mtl_render_set_fragment_accel(void *enc, void *accel, uint32_t index)
 
 void *mtl_device_new_residency_set(void *device, uint64_t capacity, const char *label, char *err, size_t err_cap)
 {
-    if (err != NULL && err_cap > 0) {
-        err[0] = 0;
-    }
-
-    if (@available(macOS 15.0, iOS 18.0, tvOS 18.0, *)) {
-        id<MTLDevice> d = mtl_id(device);
-        MTLResidencySetDescriptor *rd = [[MTLResidencySetDescriptor alloc] init];
-        rd.initialCapacity = (NSUInteger)capacity;
-        rd.label = mtl_label(label);
-        NSError *error = nil;
-        id<MTLResidencySet> set = [d newResidencySetWithDescriptor:rd error:&error];
-        if (set == nil) {
-            mtl_copy_error(error, err, err_cap);
-            return NULL;
+    @autoreleasepool {
+        if (err != NULL && err_cap > 0) {
+            err[0] = 0;
         }
 
-        return mtl_retain_id(set);
-    }
+        if (@available(macOS 15.0, iOS 18.0, tvOS 18.0, *)) {
+            id<MTLDevice> d = mtl_id(device);
+            MTLResidencySetDescriptor *rd = [[MTLResidencySetDescriptor alloc] init];
+            rd.initialCapacity = (NSUInteger)capacity;
+            rd.label = mtl_label(label);
+            NSError *error = nil;
+            id<MTLResidencySet> set = [d newResidencySetWithDescriptor:rd error:&error];
+            if (set == nil) {
+                mtl_copy_error(error, err, err_cap);
+                return NULL;
+            }
 
-    if (err != NULL && err_cap > 0) {
-        strncpy(err, "residency sets need macOS 15", err_cap - 1);
-        err[err_cap - 1] = 0;
-    }
+            return mtl_retain_id(set);
+        }
 
-    return NULL;
+        if (err != NULL && err_cap > 0) {
+            strncpy(err, "residency sets need macOS 15", err_cap - 1);
+            err[err_cap - 1] = 0;
+        }
+
+        return NULL;
+    }
 }
 
 void mtl_residency_add(void *set, void *allocation)
@@ -273,17 +291,21 @@ void mtl_residency_remove(void *set, void *allocation)
 
 void mtl_residency_commit(void *set)
 {
-    if (@available(macOS 15.0, iOS 18.0, tvOS 18.0, *)) {
-        id<MTLResidencySet> s = mtl_id(set);
-        [s commit];
+    @autoreleasepool {
+        if (@available(macOS 15.0, iOS 18.0, tvOS 18.0, *)) {
+            id<MTLResidencySet> s = mtl_id(set);
+            [s commit];
+        }
     }
 }
 
 void mtl_residency_request(void *set)
 {
-    if (@available(macOS 15.0, iOS 18.0, tvOS 18.0, *)) {
-        id<MTLResidencySet> s = mtl_id(set);
-        [s requestResidency];
+    @autoreleasepool {
+        if (@available(macOS 15.0, iOS 18.0, tvOS 18.0, *)) {
+            id<MTLResidencySet> s = mtl_id(set);
+            [s requestResidency];
+        }
     }
 }
 

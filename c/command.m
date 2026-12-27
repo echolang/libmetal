@@ -9,49 +9,63 @@ NSString *mtl_label(const char *label)
 
 void mtl_encoder_set_label(id<MTLCommandEncoder> e, const char *label)
 {
-    e.label = mtl_label(label);
+    @autoreleasepool {
+        e.label = mtl_label(label);
+    }
 }
 
 void mtl_encoder_push_debug_group(id<MTLCommandEncoder> e, const char *label)
 {
-    [e pushDebugGroup:label != NULL ? [NSString stringWithUTF8String:label] : @""];
+    @autoreleasepool {
+        [e pushDebugGroup:label != NULL ? [NSString stringWithUTF8String:label] : @""];
+    }
 }
 
 void mtl_encoder_pop_debug_group(id<MTLCommandEncoder> e)
 {
-    [e popDebugGroup];
+    @autoreleasepool {
+        [e popDebugGroup];
+    }
 }
 
 /* sampleCountersInBuffer is on render/blit/compute, not MTLCommandEncoder */
 void mtl_encoder_sample_counters(id e, void *buf, uint64_t index, int32_t barrier)
 {
-    if (buf == NULL) {
-        return;
-    }
+    @autoreleasepool {
+        if (buf == NULL) {
+            return;
+        }
 
-    if (@available(macOS 10.15, iOS 14.0, tvOS 14.0, *)) {
-        [e sampleCountersInBuffer:mtl_id(buf)
-                    atSampleIndex:(NSUInteger)index
-                      withBarrier:barrier != 0];
+        if (@available(macOS 10.15, iOS 14.0, tvOS 14.0, *)) {
+            [e sampleCountersInBuffer:mtl_id(buf)
+                        atSampleIndex:(NSUInteger)index
+                          withBarrier:barrier != 0];
+        }
     }
 }
 
 void *mtl_queue_command_buffer(void *queue)
 {
-    id<MTLCommandQueue> q = mtl_id(queue);
-    return mtl_retain_id([q commandBuffer]);
+    @autoreleasepool {
+        id<MTLCommandQueue> q = mtl_id(queue);
+        return mtl_retain_id([q commandBuffer]);
+    }
 }
 
 void mtl_command_commit(void *cmd)
 {
-    id<MTLCommandBuffer> c = mtl_id(cmd);
-    [c commit];
+    @autoreleasepool {
+        id<MTLCommandBuffer> c = mtl_id(cmd);
+        [c commit];
+    }
 }
 
 void mtl_command_wait(void *cmd)
 {
-    id<MTLCommandBuffer> c = mtl_id(cmd);
-    [c waitUntilCompleted];
+    @autoreleasepool {
+        id<MTLCommandBuffer> c = mtl_id(cmd);
+        [c waitUntilCompleted];
+    }
 }
 
 double mtl_command_gpu_start(void *cmd)
@@ -96,84 +110,94 @@ double mtl_command_kernel_end(void *cmd)
 
 void mtl_command_present(void *cmd, void *drawable)
 {
-    id<MTLCommandBuffer> c = mtl_id(cmd);
-    id<MTLDrawable> d = mtl_id(drawable);
-    [c presentDrawable:d];
+    @autoreleasepool {
+        id<MTLCommandBuffer> c = mtl_id(cmd);
+        id<MTLDrawable> d = mtl_id(drawable);
+        [c presentDrawable:d];
+    }
 }
 
 void mtl_command_present_after(void *cmd, void *drawable, double seconds)
 {
-    id<MTLCommandBuffer> c = mtl_id(cmd);
-    id<MTLDrawable> d = mtl_id(drawable);
+    @autoreleasepool {
+        id<MTLCommandBuffer> c = mtl_id(cmd);
+        id<MTLDrawable> d = mtl_id(drawable);
 #if TARGET_OS_IPHONE
-    /* simulator/device headers omit presentDrawable:afterMinimumDuration: */
-    (void)seconds;
-    [c presentDrawable:d];
+        /* simulator/device headers omit presentDrawable:afterMinimumDuration: */
+        (void)seconds;
+        [c presentDrawable:d];
 #else
-    [c presentDrawable:d afterMinimumDuration:seconds];
+        [c presentDrawable:d afterMinimumDuration:seconds];
 #endif
+    }
 }
 
 void mtl_command_signal_event(void *cmd, void *event, uint64_t value)
 {
-    id<MTLCommandBuffer> c = mtl_id(cmd);
-    [c encodeSignalEvent:mtl_id(event) value:value];
+    @autoreleasepool {
+        id<MTLCommandBuffer> c = mtl_id(cmd);
+        [c encodeSignalEvent:mtl_id(event) value:value];
+    }
 }
 
 void mtl_command_wait_event(void *cmd, void *event, uint64_t value)
 {
-    id<MTLCommandBuffer> c = mtl_id(cmd);
-    [c encodeWaitForEvent:mtl_id(event) value:value];
+    @autoreleasepool {
+        id<MTLCommandBuffer> c = mtl_id(cmd);
+        [c encodeWaitForEvent:mtl_id(event) value:value];
+    }
 }
 
 void *mtl_command_render(void *cmd, const mtl_render_pass *pass)
 {
-    if (pass == NULL) {
-        return NULL;
+    @autoreleasepool {
+        if (pass == NULL) {
+            return NULL;
+        }
+
+        MTLRenderPassDescriptor *pd = [MTLRenderPassDescriptor renderPassDescriptor];
+        uint32_t i;
+        uint32_t n = pass->color_count;
+
+        if (n > MTL_MAX_COLOR) {
+            n = MTL_MAX_COLOR;
+        }
+
+        for (i = 0; i < n; i++) {
+            MTLRenderPassColorAttachmentDescriptor *ca = pd.colorAttachments[i];
+            ca.texture = mtl_id(pass->colors[i].texture);
+            ca.loadAction = (MTLLoadAction)pass->colors[i].load_action;
+            ca.storeAction = (MTLStoreAction)pass->colors[i].store_action;
+            ca.level = (NSUInteger)pass->colors[i].level;
+            ca.slice = (NSUInteger)pass->colors[i].slice;
+            ca.clearColor = MTLClearColorMake(
+                pass->colors[i].clear.r,
+                pass->colors[i].clear.g,
+                pass->colors[i].clear.b,
+                pass->colors[i].clear.a);
+        }
+
+        if (pass->depth_texture != NULL) {
+            pd.depthAttachment.texture = mtl_id(pass->depth_texture);
+            pd.depthAttachment.loadAction = (MTLLoadAction)pass->depth_load;
+            pd.depthAttachment.storeAction = (MTLStoreAction)pass->depth_store;
+            pd.depthAttachment.clearDepth = (double)pass->depth_clear;
+            pd.depthAttachment.level = (NSUInteger)pass->depth_level;
+            pd.depthAttachment.slice = (NSUInteger)pass->depth_slice;
+        }
+
+        if (pass->sample.sample_buffer != NULL) {
+            MTLRenderPassSampleBufferAttachmentDescriptor *sa = pd.sampleBufferAttachments[0];
+            sa.sampleBuffer = mtl_id(pass->sample.sample_buffer);
+            sa.startOfVertexSampleIndex = (NSUInteger)pass->sample.index[0];
+            sa.endOfVertexSampleIndex = (NSUInteger)pass->sample.index[1];
+            sa.startOfFragmentSampleIndex = (NSUInteger)pass->sample.index[2];
+            sa.endOfFragmentSampleIndex = (NSUInteger)pass->sample.index[3];
+        }
+
+        id<MTLCommandBuffer> c = mtl_id(cmd);
+        return mtl_retain_id([c renderCommandEncoderWithDescriptor:pd]);
     }
-
-    MTLRenderPassDescriptor *pd = [MTLRenderPassDescriptor renderPassDescriptor];
-    uint32_t i;
-    uint32_t n = pass->color_count;
-
-    if (n > MTL_MAX_COLOR) {
-        n = MTL_MAX_COLOR;
-    }
-
-    for (i = 0; i < n; i++) {
-        MTLRenderPassColorAttachmentDescriptor *ca = pd.colorAttachments[i];
-        ca.texture = mtl_id(pass->colors[i].texture);
-        ca.loadAction = (MTLLoadAction)pass->colors[i].load_action;
-        ca.storeAction = (MTLStoreAction)pass->colors[i].store_action;
-        ca.level = (NSUInteger)pass->colors[i].level;
-        ca.slice = (NSUInteger)pass->colors[i].slice;
-        ca.clearColor = MTLClearColorMake(
-            pass->colors[i].clear.r,
-            pass->colors[i].clear.g,
-            pass->colors[i].clear.b,
-            pass->colors[i].clear.a);
-    }
-
-    if (pass->depth_texture != NULL) {
-        pd.depthAttachment.texture = mtl_id(pass->depth_texture);
-        pd.depthAttachment.loadAction = (MTLLoadAction)pass->depth_load;
-        pd.depthAttachment.storeAction = (MTLStoreAction)pass->depth_store;
-        pd.depthAttachment.clearDepth = (double)pass->depth_clear;
-        pd.depthAttachment.level = (NSUInteger)pass->depth_level;
-        pd.depthAttachment.slice = (NSUInteger)pass->depth_slice;
-    }
-
-    if (pass->sample.sample_buffer != NULL) {
-        MTLRenderPassSampleBufferAttachmentDescriptor *sa = pd.sampleBufferAttachments[0];
-        sa.sampleBuffer = mtl_id(pass->sample.sample_buffer);
-        sa.startOfVertexSampleIndex = (NSUInteger)pass->sample.index[0];
-        sa.endOfVertexSampleIndex = (NSUInteger)pass->sample.index[1];
-        sa.startOfFragmentSampleIndex = (NSUInteger)pass->sample.index[2];
-        sa.endOfFragmentSampleIndex = (NSUInteger)pass->sample.index[3];
-    }
-
-    id<MTLCommandBuffer> c = mtl_id(cmd);
-    return mtl_retain_id([c renderCommandEncoderWithDescriptor:pd]);
 }
 
 _Static_assert(sizeof(mtl_render_pass) == 528, "mtl_render_pass layout drifted from AbiRenderPass");
@@ -183,22 +207,24 @@ _Static_assert(sizeof(mtl_compute_pass) == 40, "mtl_compute_pass layout drifted 
 
 void *mtl_command_blit(void *cmd, const mtl_blit_pass *pass)
 {
-    id<MTLCommandBuffer> c = mtl_id(cmd);
+    @autoreleasepool {
+        id<MTLCommandBuffer> c = mtl_id(cmd);
 
-    if (pass == NULL || pass->sample.sample_buffer == NULL) {
-        return mtl_retain_id([c blitCommandEncoder]);
+        if (pass == NULL || pass->sample.sample_buffer == NULL) {
+            return mtl_retain_id([c blitCommandEncoder]);
+        }
+
+        if (@available(macOS 11.0, iOS 14.0, tvOS 14.0, *)) {
+            MTLBlitPassDescriptor *bd = [MTLBlitPassDescriptor blitPassDescriptor];
+            MTLBlitPassSampleBufferAttachmentDescriptor *sa = bd.sampleBufferAttachments[0];
+            sa.sampleBuffer = mtl_id(pass->sample.sample_buffer);
+            sa.startOfEncoderSampleIndex = (NSUInteger)pass->sample.index[0];
+            sa.endOfEncoderSampleIndex = (NSUInteger)pass->sample.index[1];
+            return mtl_retain_id([c blitCommandEncoderWithDescriptor:bd]);
+        }
+
+        return NULL;
     }
-
-    if (@available(macOS 11.0, iOS 14.0, tvOS 14.0, *)) {
-        MTLBlitPassDescriptor *bd = [MTLBlitPassDescriptor blitPassDescriptor];
-        MTLBlitPassSampleBufferAttachmentDescriptor *sa = bd.sampleBufferAttachments[0];
-        sa.sampleBuffer = mtl_id(pass->sample.sample_buffer);
-        sa.startOfEncoderSampleIndex = (NSUInteger)pass->sample.index[0];
-        sa.endOfEncoderSampleIndex = (NSUInteger)pass->sample.index[1];
-        return mtl_retain_id([c blitCommandEncoderWithDescriptor:bd]);
-    }
-
-    return NULL;
 }
 
 uint32_t mtl_command_status(void *cmd)
@@ -209,46 +235,56 @@ uint32_t mtl_command_status(void *cmd)
 
 void mtl_command_set_label(void *cmd, const char *label)
 {
-    id<MTLCommandBuffer> c = mtl_id(cmd);
-    c.label = mtl_label(label);
+    @autoreleasepool {
+        id<MTLCommandBuffer> c = mtl_id(cmd);
+        c.label = mtl_label(label);
+    }
 }
 
 void mtl_command_push_debug_group(void *cmd, const char *label)
 {
-    id<MTLCommandBuffer> c = mtl_id(cmd);
-    [c pushDebugGroup:label != NULL ? [NSString stringWithUTF8String:label] : @""];
+    @autoreleasepool {
+        id<MTLCommandBuffer> c = mtl_id(cmd);
+        [c pushDebugGroup:label != NULL ? [NSString stringWithUTF8String:label] : @""];
+    }
 }
 
 void mtl_command_pop_debug_group(void *cmd)
 {
-    id<MTLCommandBuffer> c = mtl_id(cmd);
-    [c popDebugGroup];
+    @autoreleasepool {
+        id<MTLCommandBuffer> c = mtl_id(cmd);
+        [c popDebugGroup];
+    }
 }
 
 void mtl_blit_generate_mipmaps(void *enc, void *texture)
 {
-    id<MTLBlitCommandEncoder> e = mtl_id(enc);
-    [e generateMipmapsForTexture:mtl_id(texture)];
+    @autoreleasepool {
+        id<MTLBlitCommandEncoder> e = mtl_id(enc);
+        [e generateMipmapsForTexture:mtl_id(texture)];
+    }
 }
 
 void *mtl_command_compute_pass(void *cmd, const mtl_compute_pass *pass)
 {
-    id<MTLCommandBuffer> c = mtl_id(cmd);
+    @autoreleasepool {
+        id<MTLCommandBuffer> c = mtl_id(cmd);
 
-    if (pass == NULL || pass->sample.sample_buffer == NULL) {
-        return mtl_retain_id([c computeCommandEncoder]);
+        if (pass == NULL || pass->sample.sample_buffer == NULL) {
+            return mtl_retain_id([c computeCommandEncoder]);
+        }
+
+        if (@available(macOS 11.0, iOS 14.0, tvOS 14.0, *)) {
+            MTLComputePassDescriptor *pd = [MTLComputePassDescriptor computePassDescriptor];
+            MTLComputePassSampleBufferAttachmentDescriptor *sa = pd.sampleBufferAttachments[0];
+            sa.sampleBuffer = mtl_id(pass->sample.sample_buffer);
+            sa.startOfEncoderSampleIndex = (NSUInteger)pass->sample.index[0];
+            sa.endOfEncoderSampleIndex = (NSUInteger)pass->sample.index[1];
+            return mtl_retain_id([c computeCommandEncoderWithDescriptor:pd]);
+        }
+
+        return NULL;
     }
-
-    if (@available(macOS 11.0, iOS 14.0, tvOS 14.0, *)) {
-        MTLComputePassDescriptor *pd = [MTLComputePassDescriptor computePassDescriptor];
-        MTLComputePassSampleBufferAttachmentDescriptor *sa = pd.sampleBufferAttachments[0];
-        sa.sampleBuffer = mtl_id(pass->sample.sample_buffer);
-        sa.startOfEncoderSampleIndex = (NSUInteger)pass->sample.index[0];
-        sa.endOfEncoderSampleIndex = (NSUInteger)pass->sample.index[1];
-        return mtl_retain_id([c computeCommandEncoderWithDescriptor:pd]);
-    }
-
-    return NULL;
 }
 
 void *mtl_command_compute(void *cmd)
@@ -258,8 +294,10 @@ void *mtl_command_compute(void *cmd)
 
 void mtl_render_end(void *enc)
 {
-    id<MTLRenderCommandEncoder> e = mtl_id(enc);
-    [e endEncoding];
+    @autoreleasepool {
+        id<MTLRenderCommandEncoder> e = mtl_id(enc);
+        [e endEncoding];
+    }
 }
 
 void mtl_render_set_label(void *enc, const char *label)
@@ -471,8 +509,10 @@ void mtl_render_draw_indexed_indirect(
 
 void mtl_blit_end(void *enc)
 {
-    id<MTLBlitCommandEncoder> e = mtl_id(enc);
-    [e endEncoding];
+    @autoreleasepool {
+        id<MTLBlitCommandEncoder> e = mtl_id(enc);
+        [e endEncoding];
+    }
 }
 
 void mtl_blit_set_label(void *enc, const char *label)
@@ -549,8 +589,10 @@ void mtl_blit_copy_texture(
 
 void mtl_compute_end(void *enc)
 {
-    id<MTLComputeCommandEncoder> e = mtl_id(enc);
-    [e endEncoding];
+    @autoreleasepool {
+        id<MTLComputeCommandEncoder> e = mtl_id(enc);
+        [e endEncoding];
+    }
 }
 
 void mtl_compute_set_label(void *enc, const char *label)

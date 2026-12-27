@@ -1,0 +1,46 @@
+/**
+ * A caller of the shim has no autorelease pool, so a reference a call leaves on its thread
+ * lives as long as the process. That is how every presented drawable once kept a mach port.
+ */
+
+#[if: os == darwin || os == ios]
+internal extern {
+    function CFGetRetainCount as cRetainCount(ptr<const uint8> $obj) : int64;
+}
+
+test an_ended_encoder_belongs_to_its_handle_alone
+{
+    if (!mtl::available()) {
+        die('mtl: no Metal device');
+    }
+
+    mtl::Device $d = guard mtl::Device::systemDefault() else {
+        die('mtl: systemDefault returned null');
+    }
+
+    mtl::CommandQueue $q = guard $d->newCommandQueue() else {
+        die('mtl: no command queue');
+    }
+
+    mtl::CommandBuffer $cmd = guard $q->commandBuffer() else {
+        die('mtl: no command buffer');
+    }
+
+    mtl::BlitCommandEncoder $blit = guard $cmd->blitCommandEncoder() else {
+        die('mtl: no blit encoder');
+    }
+    ptr<const uint8> $blitId = $blit->raw() as ptr<const uint8>;
+    $blit->endEncoding();
+
+    mtl::ComputeCommandEncoder $compute = guard $cmd->computeCommandEncoder() else {
+        die('mtl: no compute encoder');
+    }
+    ptr<const uint8> $computeId = $compute->raw() as ptr<const uint8>;
+    $compute->endEncoding();
+
+    $cmd->commit();
+    $cmd->waitUntilCompleted();
+    assert(cRetainCount($blitId) == 1);
+    assert(cRetainCount($computeId) == 1);
+}
+#[end]

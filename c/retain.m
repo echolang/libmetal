@@ -14,8 +14,10 @@ void mtl_retain(void *obj)
 
 void mtl_release(void *obj)
 {
-    if (obj) {
-        CFRelease(obj);
+    @autoreleasepool {
+        if (obj) {
+            CFRelease(obj);
+        }
     }
 }
 

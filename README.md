@@ -108,6 +108,8 @@ No `makeContextCurrent`. No `gl::load`. No `swapBuffers`. Present is `$cmd->pres
 
 On iOS and tvOS the UIKit side owns the view. Give libmetal a view whose layer is already a `CAMetalLayer` (`+layerClass`, or `MTKView`): `Layer(attachView: $view, $device)`, or wrap the layer with `Layer(fromPtr: $caMetalLayer)`. A plain `UIView` does not attach. libmetal never creates a `UIWindow`.
 
+You need no autorelease pool, on any thread. Every call that creates, labels, commits, waits or releases drains its own, so a drawable or an encoder goes when its Echo handle does.
+
 libmetal does not depend on libglfw. `glfw::getCocoaView` lives in libglfw, Darwin only.
 
 ## Tests

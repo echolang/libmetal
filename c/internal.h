@@ -9,6 +9,15 @@
 #include <TargetConditionals.h>
 #include <string.h>
 
+/*
+ * A caller of this ABI has no autorelease pool, so what Metal autoreleases on
+ * its thread would live until the thread ends: every encoder and label, and
+ * every drawable with the mach port of its IOSurface event. Any function here
+ * that creates, labels, commits, waits or releases runs in an @autoreleasepool
+ * of its own and hands out +1 references. Encoder state, draws and plain
+ * getters autorelease nothing and stay bare.
+ */
+
 void mtl_copy_nsstring(NSString *s, char *buf, size_t cap);
 void mtl_copy_error(NSError *err, char *buf, size_t cap);
 id mtl_id(void *p);
